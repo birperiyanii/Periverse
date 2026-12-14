@@ -45,6 +45,10 @@ node maintenance.js seed-test
 
 ## 2) Gerçek native APK
 
+### En kolay — GitHub'dan indir
+Repo: `github.com/birperiyanii/periverse` → **Releases** → en son `Periverse-native.apk`.
+APK'yı GitHub Actions otomatik derler (`mobile/` her değiştiğinde veya Actions → *Android APK* → *Run workflow*). Bilgisayarında hiçbir şey kurman gerekmez.
+
 ### Yol A — Bulutta derleme (önerilen; disk ve RAM sorunu yok)
 APK Expo'nun sunucularında derlenir. Bilgisayara yalnızca küçük bir proje kurulur (~400 MB). Çıkan dosya gerçek native APK'dır.
 
