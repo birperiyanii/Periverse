@@ -1,0 +1,13 @@
+{
+  "name": "periverse-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Periverse API — Your World. Your Universe. (ek paket gerektirmez)",
+  "main": "index.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node index.js",
+    "stats": "node maintenance.js stats",
+    "test": "node test-e2e.js"
+  }
+}

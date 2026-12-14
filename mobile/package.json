@@ -1,0 +1,17 @@
+{
+  "name": "periverse-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "setup": "expo install expo-splash-screen expo-video expo-video-thumbnails expo-image-picker expo-blur expo-status-bar expo-build-properties @react-native-async-storage/async-storage react-native-safe-area-context @expo/vector-icons",
+    "start": "expo start --lan",
+    "apk": "eas build -p android --profile preview",
+    "apk:local": "expo prebuild -p android && cd android && gradlew.bat assembleRelease"
+  },
+  "dependencies": {
+    "expo": "^58.0.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2"
+  }
+}
