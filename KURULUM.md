@@ -6,7 +6,7 @@ Bu paket, Periverse'in yeniden yazılmış ve **uçtan uca test edilmiş** hâli
 
 | Klasör | İçerik |
 |---|---|
-| `server/` | API + veritabanı. **Ek paket gerektirmez** (`npm install` yok). Node 22.13+ yeter. |
+| `server/` | API + veritabanı: Node.js + **Express + better-sqlite3**. `npm install` ile kurulur; kurulamazsa yerleşik yedek modda çalışır (Node 22.13+). |
 | `web/` | Aynı sunucuya bağlı web arayüzü (Liquid Glass, gün/gece). Sunucu açıkken `http://localhost:3000`. |
 | `mobile/` | **Gerçek native** Expo / React Native uygulaması (WebView değil). APK buradan üretilir. |
 | `periverse-baslat.ps1` | Sunucu + Cloudflare tünelini tek tıkla başlatır, internet adresini yazar. |
@@ -24,6 +24,7 @@ Betik sunucuyu ve tüneli başlatır, yerel ağ ve internet adreslerini yazar. �
 ```powershell
 $env:PATH="C:\Users\birperiyani\tools\nodejs;$env:PATH"
 cd C:\Users\birperiyani\periverse-v1\server
+npm.cmd install
 node index.js
 ```
 İnternetten erişim için ayrı bir pencerede:
@@ -48,6 +49,9 @@ node maintenance.js seed-test
 ### En kolay — GitHub'dan indir
 Repo: `github.com/birperiyanii/periverse` → **Releases** → en son `Periverse-native.apk`.
 APK'yı GitHub Actions otomatik derler (`mobile/` her değiştiğinde veya Actions → *Android APK* → *Run workflow*). Bilgisayarında hiçbir şey kurman gerekmez.
+
+### Başkalarına dağıtmak (link/QR)
+APK'yı `server\downloads\Periverse.apk` olarak koy (veya Masaüstüne `Periverse-native.apk` olarak kaydet; başlatma betiği kopyalar). Sonra `<sunucu adresi>/indir` sayfası indirme butonu ve QR kodu gösterir.
 
 ### Yol A — Bulutta derleme (önerilen; disk ve RAM sorunu yok)
 APK Expo'nun sunucularında derlenir. Bilgisayara yalnızca küçük bir proje kurulur (~400 MB). Çıkan dosya gerçek native APK'dır.

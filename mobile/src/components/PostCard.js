@@ -1,21 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Image, Share, useWindowDimensions } from 'react-native';
+import { View, Text, Pressable, Image, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useApp } from '../context';
 import { ACCENT } from '../theme';
-import { api, media, timeAgo, fmtNum, getServer } from '../api';
+import { api, media, timeAgoLong, fmtNum, getServer } from '../api';
 import { Avatar, UserName, MenuSheet, Field, Btn, Sheet, Label } from './ui';
 
-export function useLike(post, onChange) {
+// Ortak aç/kapa (beğeni, yeniden paylaşım, kaydet) — iyimser güncelleme + hata durumunda geri alma
+export function usePostActions(post, setPost) {
   const { toast } = useApp();
-  return async () => {
-    const was = post.liked;
-    post.liked = !was; post.likeCount += was ? -1 : 1; onChange({ ...post });
+  const run = async (key, countKey, path, okMsg) => {
+    const was = !!post[key];
+    const optimistic = { ...post, [key]: !was };
+    if (countKey) optimistic[countKey] = Math.max(0, (post[countKey] || 0) + (was ? -1 : 1));
+    setPost(optimistic);
     try {
-      const r = await api(was ? 'DELETE' : 'POST', `/api/posts/${post.id}/like`);
-      post.liked = r.liked; post.likeCount = r.likeCount; onChange({ ...post });
-    } catch (e) { post.liked = was; post.likeCount += was ? 1 : -1; onChange({ ...post }); toast(e.message); }
+      const r = await api(was ? 'DELETE' : 'POST', `/api/posts/${post.id}/${path}`);
+      setPost((p) => ({ ...p, [key]: !was, ...(r.likeCount !== undefined ? { likeCount: r.likeCount } : {}), ...(countKey && r.count !== undefined ? { [countKey]: r.count } : {}) }));
+      if (okMsg) toast(okMsg(!was));
+    } catch (e) { setPost(post); toast(e.message); }
+  };
+  return {
+    like: () => run('liked', 'likeCount', 'like'),
+    repost: () => { if (post.mine) { toast('Kendi gönderini yeniden paylaşamazsın.'); return; } run('reposted', 'repostCount', 'repost', (on) => (on ? 'Profilinde yeniden paylaşıldı.' : 'Yeniden paylaşım geri alındı.')); },
+    save: () => run('saved', null, 'save', (on) => (on ? 'Kaydedildi.' : 'Kaydedilenlerden çıkarıldı.')),
   };
 }
 
@@ -24,19 +33,45 @@ export function sharePost(p) {
   Share.share({ message: `${p.caption || p.title || p.text || 'Periverse gönderisi'}\n${url}` }).catch(() => {});
 }
 
+export function PostMenu({ visible, onClose, post, actions, onEdit, onDelete }) {
+  const { me } = useApp();
+  return (
+    <MenuSheet visible={visible} onClose={onClose} items={[
+      { label: post.saved ? 'Kaydedilenlerden çıkar' : 'Kaydet', onPress: actions.save },
+      !post.mine && { label: post.reposted ? 'Yeniden paylaşımı geri al' : 'Yeniden paylaş', onPress: actions.repost },
+      { label: 'Bağlantıyı paylaş', onPress: () => sharePost(post) },
+      post.mine && onEdit && { label: 'Düzenle', onPress: onEdit },
+      (post.mine || (me && me.role === 'owner')) && { label: post.mine ? 'Sil' : 'Sil (moderasyon)', danger: true, onPress: onDelete },
+      { label: 'Vazgeç', muted: true },
+    ]} />
+  );
+}
+
+export async function deletePostFlow(post, toast, onRemoved) {
+  try {
+    const r = await api('DELETE', `/api/posts/${post.id}`);
+    onRemoved && onRemoved(post, 'removed');
+    toast('Gönderi silindi.', {
+      action: 'Geri Al', until: r.undoUntil,
+      onAction: async () => { try { await api('POST', `/api/posts/${post.id}/restore`); toast('Gönderi geri alındı.'); onRemoved && onRemoved(post, 'restored'); } catch (e) { toast(e.message); } },
+    });
+  } catch (e) { toast(e.message); }
+}
+
 function FeedVideo({ post, active, muted, onToggleMute }) {
   const player = useVideoPlayer(media(post.mediaUrl), (pl) => { pl.loop = true; pl.muted = true; });
+  const viewed = useRef(false);
   useEffect(() => { try { player.muted = muted; } catch {} }, [muted]);
-  useEffect(() => { try { if (active) player.play(); else player.pause(); } catch {} }, [active]);
+  useEffect(() => {
+    try { if (active) player.play(); else player.pause(); } catch {}
+    if (active && !viewed.current) { viewed.current = true; api('POST', `/api/posts/${post.id}/view`).catch(() => {}); }
+  }, [active]);
   const vertical = post.orientation !== 'horizontal';
   return (
     <View style={{ width: '100%', aspectRatio: vertical ? 4 / 5 : 16 / 9, backgroundColor: '#000' }}>
       <VideoView player={player} style={{ width: '100%', height: '100%' }} contentFit={vertical ? 'cover' : 'contain'} nativeControls={false} />
-      <View style={{ position: 'absolute', top: 10, right: 10, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
-        <Text style={{ color: '#fff', fontSize: 12, fontWeight: '600' }}>{vertical ? 'Dikey' : 'Yatay'}</Text>
-      </View>
-      <Pressable onPress={onToggleMute} hitSlop={10} style={{ position: 'absolute', bottom: 10, right: 10, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={16} color="#fff" />
+      <Pressable onPress={onToggleMute} hitSlop={10} style={{ position: 'absolute', bottom: 12, right: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+        <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={17} color="#fff" />
       </Pressable>
     </View>
   );
@@ -53,68 +88,75 @@ function Photo({ uri, onDoubleTap }) {
   );
 }
 
-export default function PostCard({ post: initial, active = false, onRemoved, flat }) {
-  const { c, me, toast, openComments, push, muted, setMuted } = useApp();
+function Act({ icon, count, color, onPress, label, style }) {
+  const { c } = useApp();
+  return (
+    <Pressable onPress={onPress} hitSlop={4} accessibilityLabel={label} style={[{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 8 }, style]}>
+      <Ionicons name={icon} size={27} color={color || c.text} />
+      {count ? <Text style={{ color: c.text, fontWeight: '600', fontSize: 15 }}>{fmtNum(count)}</Text> : null}
+    </Pressable>
+  );
+}
+
+export function Caption({ post, limit = 110 }) {
+  const { c } = useApp();
+  const [open, setOpen] = useState(false);
+  const text = post.caption || '';
+  if (!text) return null;
+  const long = text.length > limit && !open;
+  return (
+    <Text style={{ color: c.text, lineHeight: 21, fontSize: 15 }}>
+      <Text style={{ fontWeight: '700' }}>{post.author.username} </Text>
+      {long ? text.slice(0, limit).trimEnd() + '… ' : text}
+      {long ? <Text onPress={() => setOpen(true)} style={{ color: c.muted }}>devamı</Text> : null}
+    </Text>
+  );
+}
+
+export default function PostCard({ post: initial, active = false, onRemoved }) {
+  const { c, toast, openComments, push, muted, setMuted } = useApp();
   const [post, setPost] = useState(initial);
   const [menu, setMenu] = useState(false);
   const [edit, setEdit] = useState(false);
   useEffect(() => setPost(initial), [initial]);
-  const like = useLike(post, setPost);
-  const canManage = me && (post.mine || me.role === 'owner');
+  const actions = usePostActions(post, setPost);
   const openProfile = () => push({ screen: 'profile', username: post.author.username });
-
-  const remove = async () => {
-    try {
-      const r = await api('DELETE', `/api/posts/${post.id}`);
-      onRemoved && onRemoved(post, 'removed');
-      toast('Gönderi silindi.', {
-        action: 'Geri Al', until: r.undoUntil,
-        onAction: async () => { try { await api('POST', `/api/posts/${post.id}/restore`); toast('Gönderi geri alındı.'); onRemoved && onRemoved(post, 'restored'); } catch (e) { toast(e.message); } },
-      });
-    } catch (e) { toast(e.message); }
-  };
+  const n = post.likeCount || 0;
 
   return (
-    <View style={{ marginHorizontal: flat ? 0 : 10, marginBottom: 16, borderRadius: flat ? 0 : 22, overflow: 'hidden', backgroundColor: c.card, borderWidth: flat ? 0 : 1, borderColor: c.line }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }}>
-        <Pressable onPress={openProfile}><Avatar user={post.author} size={34} /></Pressable>
+    <View style={{ marginBottom: 22 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}>
+        <Pressable onPress={openProfile}><Avatar user={post.author} size={40} /></Pressable>
         <View style={{ flex: 1 }}>
-          <UserName user={post.author} onPress={openProfile} />
-          <Text style={{ color: c.muted, fontSize: 12 }}>{timeAgo(post.createdAt)}{post.updatedAt ? ' · düzenlendi' : ''}</Text>
+          <UserName user={post.author} size={15} onPress={openProfile} />
+          <Text style={{ color: c.muted, fontSize: 13, marginTop: 1 }}>{timeAgoLong(post.createdAt)}{post.updatedAt ? ' · düzenlendi' : ''}</Text>
         </View>
-        {canManage ? <Pressable onPress={() => setMenu(true)} hitSlop={10} style={{ padding: 6 }}><Ionicons name="ellipsis-horizontal" size={20} color={c.text} /></Pressable> : null}
+        <Pressable onPress={() => setMenu(true)} hitSlop={10} style={{ padding: 6 }} accessibilityLabel="Seçenekler"><Ionicons name="reorder-two-outline" size={26} color={c.text} /></Pressable>
       </View>
 
-      {post.kind === 'photo' ? <Photo uri={media(post.mediaUrl)} onDoubleTap={() => { if (!post.liked) like(); }} /> : null}
+      {post.kind === 'photo' ? <Photo uri={media(post.mediaUrl)} onDoubleTap={() => { if (!post.liked) actions.like(); }} /> : null}
       {post.kind === 'video' ? <FeedVideo post={post} active={active} muted={muted} onToggleMute={() => setMuted(!muted)} /> : null}
-      {post.kind === 'text' ? <View style={{ backgroundColor: c.hi, paddingHorizontal: 20, paddingVertical: 26 }}><Text style={{ color: c.text, fontSize: 19, lineHeight: 27 }}>{post.text}</Text></View> : null}
+      {post.kind === 'text' ? <View style={{ marginHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: c.line, backgroundColor: c.hi, paddingHorizontal: 20, paddingVertical: 24 }}><Text style={{ color: c.text, fontSize: 19, lineHeight: 27 }}>{post.text}</Text></View> : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingTop: 6 }}>
-        <Pressable onPress={like} hitSlop={6} style={{ padding: 8 }} accessibilityLabel="Beğen">
-          <Ionicons name={post.liked ? 'heart' : 'heart-outline'} size={27} color={post.liked ? ACCENT : c.text} />
-        </Pressable>
-        <Pressable onPress={() => openComments(post, (n) => setPost((p) => ({ ...p, commentCount: n })))} hitSlop={6} style={{ padding: 8 }} accessibilityLabel="Yorumlar">
-          <Ionicons name="chatbubble-outline" size={25} color={c.text} />
-        </Pressable>
-        <Pressable onPress={() => sharePost(post)} hitSlop={6} style={{ padding: 8 }} accessibilityLabel="Paylaş">
-          <Ionicons name="paper-plane-outline" size={25} color={c.text} />
-        </Pressable>
+        <Act icon={post.liked ? 'heart' : 'heart-outline'} color={post.liked ? ACCENT : null} count={post.likeCount} onPress={actions.like} label="Beğen" />
+        <Act icon="chatbubble-outline" count={post.commentCount} onPress={() => openComments(post, (cnt) => setPost((p) => ({ ...p, commentCount: cnt })))} label="Yorumlar" />
+        <Act icon={post.reposted ? 'repeat' : 'repeat-outline'} count={post.repostCount} onPress={actions.repost} label="Yeniden paylaş" />
+        <Act icon="paper-plane-outline" onPress={() => sharePost(post)} label="Paylaş" />
+        <View style={{ flex: 1 }} />
+        <Act icon={post.saved ? 'bookmark' : 'bookmark-outline'} onPress={actions.save} label="Kaydet" />
       </View>
-      <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
-        <Text style={{ color: c.text, fontWeight: '700', marginBottom: 3 }}>{post.likeCount ? `${fmtNum(post.likeCount)} beğenme` : 'İlk beğenen sen ol'}</Text>
+      <View style={{ paddingHorizontal: 16, paddingTop: 2, gap: 3 }}>
+        {n ? (
+          post.likedBy
+            ? <Text style={{ color: c.text, fontSize: 15 }}><Text style={{ fontWeight: '700' }}>{post.likedBy}</Text>{n > 1 ? ' ve diğer kişiler beğendi' : ' beğendi'}</Text>
+            : <Text style={{ color: c.text, fontSize: 15 }}>{post.liked ? 'Beğendin' : `${fmtNum(n)} beğenme`}</Text>
+        ) : null}
         {post.title ? <Text style={{ color: c.text, fontWeight: '700', fontSize: 15 }}>{post.title}</Text> : null}
-        {post.caption ? <Text style={{ color: c.text, lineHeight: 20 }}><Text style={{ fontWeight: '700' }}>{post.author.username} </Text>{post.caption}</Text> : null}
-        <Text onPress={() => openComments(post, (n) => setPost((p) => ({ ...p, commentCount: n })))} style={{ color: c.muted, marginTop: 4 }}>
-          {post.commentCount ? `${post.commentCount} yorumun tümünü gör` : 'Yorum ekle'}
-        </Text>
+        <Caption post={post} />
       </View>
 
-      <MenuSheet visible={menu} onClose={() => setMenu(false)} items={[
-        post.mine && { label: 'Düzenle', onPress: () => setEdit(true) },
-        { label: post.mine ? 'Sil' : 'Sil (moderasyon)', danger: true, onPress: remove },
-        { label: 'Paylaş', onPress: () => sharePost(post) },
-        { label: 'Vazgeç', muted: true },
-      ]} />
+      <PostMenu visible={menu} onClose={() => setMenu(false)} post={post} actions={actions} onEdit={() => setEdit(true)} onDelete={() => deletePostFlow(post, toast, onRemoved)} />
       <EditPostSheet visible={edit} post={post} onClose={() => setEdit(false)} onSaved={(p) => setPost(p)} />
     </View>
   );

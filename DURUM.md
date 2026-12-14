@@ -1,4 +1,12 @@
-# Periverse — DURUM (v1.0, 14 Aralık 2026)
+# Periverse — DURUM (v1.1, 14 Aralık 2026)
+
+## v1.1 — referans düzen + spesifikasyona tam uyum
+- Instagram 2026 düzeni uyarlandı (Periverse renkleri korunarak): alt çubuk Ana sayfa · Seyret · Mesajlar · Ara · Profil; "+ · Senin için ⌄ · ♡" başlığı; kenardan kenara gönderiler; beğeni/yorum/yeniden paylaşım/paylaş/kaydet; "X ve diğer kişiler beğendi".
+- Yeni gerçek özellikler: **kaydet**, **yeniden paylaşım**, **izlenme sayısı**, **bildirimler**, profil **zamir + bağlantı**, profilde not balonu, Seyret **Senin için / Arkadaşlar** + Takip et + ilerleme çubuğu, DM **Birincil / İstekler / Okunmamış** + arama + Gönderildi/Görüldü.
+- Backend artık **Express + better-sqlite3** (paketler yoksa otomatik yedek mod). GitHub Actions her iki modu test ediyor.
+- Dağıtım: **/indir** sayfası — APK bağlantısı + QR kod.
+- WebView yedeği: `mobile/src/WebViewShell.js`. Belgeler: GELISTIRME-PLANI.md, DEVIR_OPENCODE.md.
+
 
 ## Bu sürümde yapılanlar
 - **Sunucu yeniden yazıldı:** Ek paket yok. `node:http`, `node:sqlite` (WAL), scrypt ve JWT (30 gün). `npm install` gerekmediği için disk dostu.
@@ -14,7 +22,7 @@
 - **Testler:** `server/test-e2e.js` 35/35 geçti. Web arayüzü Chrome'da konsol hatası olmadan çalıştı. Native kod esbuild ile paketlendi; importlar ve exportlar eşleşiyor.
 
 ## Bilinen sınırlar
-- Native APK bulut ortamında derlenemedi (Android SDK indirme hostu engelli). APK için KURULUM.md → Yol A (EAS bulut) veya Yol B (yerel Gradle).
+- Native APK GitHub Actions'ta derleniyor → Releases.
 - Native uygulama bir cihazda henüz çalıştırılmadı. İlk kurulumda `npm run setup` ile SDK uyumlu sürümler kurulmalı.
 - Tünel adresi geçici; kalıcı çözüm VPS + domain.
 - Eski `social-app` veritabanı taşınmadı (şema farklı). Yeni kurulumda hesaplar yeniden açılır.

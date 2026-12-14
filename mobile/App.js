@@ -20,6 +20,8 @@ import MessagesScreen, { ChatScreen } from './src/screens/MessagesScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import SettingsScreen, { EditProfileScreen } from './src/screens/SettingsScreen';
 import CreateScreen from './src/screens/CreateScreen';
+import ActivityScreen from './src/screens/ActivityScreen';
+import { StoryViewer, StoryCreate } from './src/components/StoriesBar';
 
 export default function App() {
   return <SafeAreaProvider><Root /></SafeAreaProvider>;
@@ -42,6 +44,9 @@ function Root() {
   const [muted, setMuted] = useState(true);
   const [unread, setUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [activityNew, setActivityNew] = useState(0);
+  const [storyView, setStoryView] = useState(null);
+  const [storyCreate, setStoryCreate] = useState(false);
 
   const c = palettes[themeMode === 'auto' ? (system === 'light' ? 'light' : 'dark') : themeMode];
 
@@ -82,7 +87,27 @@ function Root() {
     setUnauthorizedHandler(() => { logout(); toast('Oturum süresi doldu. Lütfen tekrar giriş yapın.'); });
     boot();
   }, []);
-  useEffect(() => { if (!me) return; refreshUnread(); const iv = setInterval(refreshUnread, 30000); return () => clearInterval(iv); }, [me, config]);
+  const refreshActivity = useCallback(async () => {
+    try {
+      if (!hasToken()) return;
+      const r = await api('GET', '/api/activity');
+      const seen = Number((await AsyncStorage.getItem('pv_act_seen')) || 0);
+      setActivityNew(r.items.filter((a) => a.createdAt > seen).length);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!me) return;
+    refreshUnread(); refreshActivity();
+    const iv = setInterval(() => { refreshUnread(); refreshActivity(); }, 30000);
+    return () => clearInterval(iv);
+  }, [me, config]);
+  const openStory = async (username) => {
+    try {
+      const r = await api('GET', '/api/stories');
+      const i = r.stories.findIndex((g) => g.user.username.toLowerCase() === String(username).toLowerCase());
+      if (i >= 0) setStoryView({ groups: r.stories, start: i });
+    } catch (e) { toast(e.message); }
+  };
 
   const setThemeMode = async (m) => {
     setThemeModeState(m); await AsyncStorage.setItem('pv_theme', m);
@@ -111,6 +136,7 @@ function Root() {
     openComments: (post, onCount) => setComments({ post, onCount }),
     openPost: (post, onChanged) => setPostModal({ post, onChanged }),
     muted, setMuted, unread, refreshUnread, refreshKey, reload: boot,
+    activityNew, setActivityNew, openStory, openStoryCreate: () => setStoryCreate(true),
   };
 
   if (!ready) {
@@ -137,9 +163,9 @@ function Root() {
   const top = stack[stack.length - 1];
   const tabs = [
     { key: 'home', icon: 'home' },
+    { key: 'watch', icon: 'play-circle' },
+    { key: 'messages', icon: 'paper-plane', dot: unread > 0 },
     { key: 'explore', icon: 'search' },
-    { key: 'create', icon: 'add-circle' },
-    { key: 'watch', icon: 'film' },
     { key: 'profile', icon: 'person' },
   ];
   const screenStyle = (k) => ({ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, display: tab === k && !top ? 'flex' : 'none' });
@@ -160,27 +186,26 @@ function Root() {
             {top.screen === 'chat' ? <ChatScreen key={'c' + top.userId} userId={top.userId} onBack={pop} /> : null}
             {top.screen === 'settings' ? <SettingsScreen onBack={pop} /> : null}
             {top.screen === 'editProfile' ? <EditProfileScreen onBack={pop} /> : null}
+            {top.screen === 'activity' ? <ActivityScreen onBack={pop} /> : null}
           </View>
         ) : null}
 
-        {!top || top.screen === 'profile' ? (
+        {!top || top.screen === 'profile' || top.screen === 'activity' ? (
           <View style={{ position: 'absolute', left: 10, right: 10, bottom: insets.bottom + 10, height: 64, borderRadius: 32, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
             <BlurView intensity={60} tint={c.blurTint} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 6, backgroundColor: c.card }}>
               {tabs.map((t) => {
                 const active = t.key === tab && !top;
-                if (t.key === 'create') {
-                  return <Pressable key={t.key} onPress={() => setCreateOpen(true)} style={{ flex: 1, height: 52, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Oluştur"><Ionicons name="add-circle-outline" size={28} color={c.muted} /></Pressable>;
-                }
                 if (t.key === 'profile') {
                   return (
                     <Pressable key={t.key} onPress={() => setTab('profile')} style={{ flex: 1, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? c.hi : 'transparent' }} accessibilityLabel="Profil">
-                      {me.avatarUrl ? <Image source={{ uri: media(me.avatarUrl) }} style={{ width: 28, height: 28, borderRadius: 14, borderWidth: active ? 2 : 0, borderColor: ACCENT }} /> : <Ionicons name={active ? 'person' : 'person-outline'} size={26} color={active ? ACCENT : c.muted} />}
+                      {me.avatarUrl ? <Image source={{ uri: media(me.avatarUrl) }} style={{ width: 28, height: 28, borderRadius: 14, borderWidth: active ? 2 : 0, borderColor: ACCENT }} /> : <Ionicons name={active ? 'person' : 'person-outline'} size={26} color={active ? ACCENT : c.text} />}
                     </Pressable>
                   );
                 }
                 return (
                   <Pressable key={t.key} onPress={() => setTab(t.key)} style={{ flex: 1, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? c.hi : 'transparent' }} accessibilityLabel={t.key}>
-                    <Ionicons name={active ? t.icon : t.icon + '-outline'} size={26} color={active ? ACCENT : c.muted} />
+                    <Ionicons name={active ? t.icon : t.icon + '-outline'} size={26} color={active ? ACCENT : c.text} />
+                    {t.dot ? <View style={{ position: 'absolute', top: 12, right: '30%', width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF3B30' }} /> : null}
                   </Pressable>
                 );
               })}
@@ -191,8 +216,10 @@ function Root() {
         <CreateScreen visible={createOpen} onClose={() => setCreateOpen(false)} onPosted={() => { setRefreshKey((k) => k + 1); setTab('home'); }} />
         {comments ? <CommentsModal post={comments.post} onCount={comments.onCount} onClose={() => setComments(null)} /> : null}
         <Sheet visible={!!postModal} onClose={() => setPostModal(null)} title="Gönderi">
-          {postModal ? <PostCard post={postModal.post} flat active onRemoved={() => { const cb = postModal.onChanged; setPostModal(null); cb && cb(); }} /> : null}
+          {postModal ? <View style={{ marginHorizontal: -18 }}><PostCard post={postModal.post} active onRemoved={() => { const cb = postModal.onChanged; setPostModal(null); cb && cb(); }} /></View> : null}
         </Sheet>
+        {storyView ? <StoryViewer groups={storyView.groups} start={storyView.start} onClose={() => { setStoryView(null); setRefreshKey((k) => k + 1); }} /> : null}
+        <StoryCreate visible={storyCreate} onClose={() => setStoryCreate(false)} onDone={() => setRefreshKey((k) => k + 1)} />
         <ToastHost toast={toastState} onHide={() => setToastState(null)} />
       </View>
     </AppCtx.Provider>

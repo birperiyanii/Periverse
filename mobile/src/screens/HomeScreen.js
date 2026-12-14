@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, FlatList, RefreshControl, ScrollView } from 'react-native';
+import { View, Text, Pressable, FlatList, RefreshControl } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useApp, flagOn } from '../context';
 import { api } from '../api';
 import PostCard from '../components/PostCard';
 import StoriesBar from '../components/StoriesBar';
-import { Header, IconBtn, Logo, Empty, Soon, Loading, SoonTag } from '../components/ui';
+import { Header3, IconBtn, Empty, Soon, Loading, Sheet, SoonTag } from '../components/ui';
 
-const CHIPS = [['default', 'Akış'], ['following', 'Takip'], ['photos', 'Fotoğraflar'], ['videos', 'Videolar'], ['text', 'Metinler']];
+const FEEDS = [['default', 'Senin için'], ['following', 'Takip ettiklerin'], ['photos', 'Fotoğraflar'], ['videos', 'Videolar'], ['text', 'Metinler']];
 
 export default function HomeScreen({ visible }) {
-  const { c, config, openCreate, setTab, unread, refreshKey } = useApp();
+  const { c, config, openCreate, push, activityNew, refreshKey } = useApp();
   const [filter, setFilter] = useState('default');
+  const [menu, setMenu] = useState(false);
   const [posts, setPosts] = useState(null);
   const [soon, setSoon] = useState(null);
   const [next, setNext] = useState(null);
@@ -45,43 +47,41 @@ export default function HomeScreen({ visible }) {
     if (what === 'removed') setPosts((l) => (l || []).filter((x) => x.id !== p.id));
     else load(true);
   };
-
-  const header = (
-    <View>
-      <StoriesBar refreshKey={storyKey + refreshKey} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 10, gap: 8 }}>
-        {CHIPS.map(([k, l]) => {
-          const on = filter === k;
-          return (
-            <Pressable key={k} onPress={() => setFilter(k)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 18, backgroundColor: on ? c.chipOnBg : c.field, borderWidth: 1, borderColor: on ? 'transparent' : c.line }}>
-              <Text style={{ color: on ? c.chipOnText : c.text, fontWeight: '600', fontSize: 13 }}>{l}</Text>
-              {k === 'text' && !flagOn(config, 'module_text_stream') ? <SoonTag text="Faz 4" /> : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-    </View>
-  );
+  const title = FEEDS.find(([k]) => k === filter)[1];
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header left={<View style={{ flex: 1, paddingLeft: 8 }}><Logo /></View>} right={<>
-        <IconBtn name="add-circle-outline" onPress={openCreate} label="Oluştur" />
-        <IconBtn name="paper-plane-outline" onPress={() => setTab('messages')} label="Mesajlar" badge={unread} />
-      </>} />
+      <Header3
+        left={<IconBtn name="add" size={30} onPress={openCreate} label="Oluştur" />}
+        center={<Pressable onPress={() => setMenu(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 }}>
+          <Text style={{ color: c.text, fontSize: 21, fontWeight: '800', letterSpacing: -0.3 }}>{title}</Text>
+          <Ionicons name="chevron-down" size={18} color={c.text} />
+        </Pressable>}
+        right={<IconBtn name="heart-outline" onPress={() => push({ screen: 'activity' })} label="Bildirimler" dot={activityNew > 0} />} />
       <FlatList
         data={soon ? [] : posts || []}
         keyExtractor={(p) => String(p.id)}
         renderItem={({ item }) => <PostCard post={item} active={visible && item.id === activeId} onRemoved={onRemoved} />}
-        ListHeaderComponent={header}
+        ListHeaderComponent={<StoriesBar refreshKey={storyKey + refreshKey} />}
         ListEmptyComponent={posts === null ? <Loading /> : soon ? <Soon icon="document-text-outline" title="Metin akışı" text="Metin gönderileri henüz herkese açık değil. Yeterli içerik birikince açılacak." phase={soon} />
-          : <Empty icon="camera-outline" title="Henüz gönderi yok" text={filter === 'following' ? 'Takip ettiğin kişilerin gönderileri burada görünür.' : 'İlk gönderiyi paylaşmak için + butonuna dokun.'} />}
+          : <Empty icon="camera-outline" title="Henüz gönderi yok" text={filter === 'following' ? 'Takip ettiğin kişilerin gönderileri burada görünür.' : 'İlk gönderiyi paylaşmak için sol üstteki + butonuna dokun.'} />}
         onEndReached={() => load(false)} onEndReachedThreshold={0.6}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.text} />}
         viewabilityConfig={viewCfg} onViewableItemsChanged={onViewable}
         contentContainerStyle={{ paddingBottom: 110 }}
         removeClippedSubviews windowSize={7}
       />
+      <Sheet visible={menu} onClose={() => setMenu(false)} title="Akış">
+        {FEEDS.map(([k, l]) => {
+          const locked = k === 'text' && !flagOn(config, 'module_text_stream');
+          return (
+            <Pressable key={k} disabled={locked} onPress={() => { setMenu(false); setFilter(k); }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 15, borderBottomWidth: 1, borderColor: c.line, opacity: locked ? 0.5 : 1 }}>
+              <Text style={{ color: c.text, fontSize: 16, fontWeight: '600', flex: 1 }}>{l}</Text>
+              {locked ? <SoonTag phase={4} /> : filter === k ? <Ionicons name="checkmark" size={22} color={c.text} /> : null}
+            </Pressable>
+          );
+        })}
+      </Sheet>
     </View>
   );
 }

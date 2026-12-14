@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, ScrollView, Image, TextInput } from 'react-native';
+import { View, Text, Pressable, ScrollView, Image, TextInput, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useApp, flagOn } from '../context';
@@ -66,6 +66,7 @@ export default function SettingsScreen({ onBack }) {
         </Group>
         <Group title="HAKKINDA">
           <Row icon="planet-outline" title={'Periverse ' + APP_VERSION} sub="Your World. Your Universe." />
+          <Row icon="qr-code-outline" title="Uygulamayı paylaş (bağlantı + QR)" sub={getServer() + '/indir'} onPress={() => Linking.openURL(getServer() + '/indir').catch(() => {})} />
           <Row icon="log-out-outline" title="Çıkış yap" sub={'@' + me.username} onPress={logout} />
         </Group>
       </ScrollView>
@@ -280,6 +281,8 @@ export function EditProfileScreen({ onBack }) {
   const { c, me, setMe, config, toast } = useApp();
   const [displayName, setDisplayName] = useState(me.displayName);
   const [bio, setBio] = useState(me.bio);
+  const [pronouns, setPronouns] = useState(me.pronouns || '');
+  const [website, setWebsite] = useState(me.website || '');
   const [uname, setUname] = useState(me.username);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -293,7 +296,7 @@ export function EditProfileScreen({ onBack }) {
   const removeAvatar = async () => { const fd = new FormData(); fd.append('remove', '1'); try { const res = await upload('/api/me/avatar', fd); setMe(res.user); } catch (e) { toast(e.message); } };
   const save = async () => {
     setBusy(true); setErr('');
-    try { const r = await api('PUT', '/api/me', { displayName, bio }); setMe(r.user); toast('Profil kaydedildi.'); onBack(); }
+    try { const r = await api('PUT', '/api/me', { displayName, bio, pronouns, website }); setMe(r.user); toast('Profil kaydedildi.'); onBack(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const changeUsername = async () => { try { const r = await api('PUT', '/api/me/username', { username: uname }); setMe(r.user); toast('Kullanıcı adı değişti.'); } catch (e) { toast(e.message); } };
@@ -320,9 +323,13 @@ export function EditProfileScreen({ onBack }) {
             <SoonTag text={me.role === 'owner' ? 'Kurucu adı sabit' : 'Yakında (Faz 6)'} />
           </View>
         )}
+        <Label>Zamirler</Label>
+        <Field value={pronouns} onChangeText={setPronouns} maxLength={20} placeholder="ör. o, he/she" />
         <Label>Biyografi</Label>
         <Field value={bio} onChangeText={setBio} maxLength={bioMax} multiline />
         <Text style={{ color: c.muted, fontSize: 12, textAlign: 'right', marginTop: 4 }}>{bio.length}/{bioMax}</Text>
+        <Label>Bağlantı</Label>
+        <Field value={website} onChangeText={setWebsite} maxLength={100} autoCapitalize="none" keyboardType="url" placeholder="ör. open.spotify.com/…" />
         <Err text={err} />
         <Btn primary title="Kaydet" onPress={save} loading={busy} style={{ marginTop: 12 }} />
       </ScrollView>

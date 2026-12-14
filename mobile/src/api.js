@@ -88,4 +88,16 @@ export function timeAgo(ts) {
   const d = Math.floor(h / 24); if (d < 7) return d + ' g';
   return new Date(ts).toLocaleDateString('tr-TR');
 }
-export const fmtNum = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' Mn' : n >= 1e4 ? Math.floor(n / 1e3) + ' B' : String(n || 0));
+export const fmtNum = (n) => {
+  n = Number(n) || 0;
+  const f = (v, suf) => (v < 100 ? v.toFixed(1) : String(Math.floor(v))).replace(/\.0$/, '').replace('.', ',') + suf;
+  return n < 1000 ? String(n) : n < 1e6 ? f(n / 1e3, 'B') : f(n / 1e6, 'MN');
+};
+export function timeAgoLong(ts) {
+  const s = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return 'şimdi';
+  const m = Math.floor(s / 60); if (m < 60) return m + ' dakika önce';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' saat önce';
+  const d = Math.floor(h / 24); if (d < 7) return d + ' gün önce';
+  return new Date(ts).toLocaleDateString('tr-TR');
+}

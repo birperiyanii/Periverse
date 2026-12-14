@@ -193,11 +193,26 @@ export function Header({ title, left, right, onBack }) {
   );
 }
 
-export function IconBtn({ name, onPress, color, size = 25, label, badge }) {
+export function Header3({ left, center, right }) {
+  const { c } = useApp();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ paddingTop: insets.top, backgroundColor: c.bg, borderBottomWidth: 1, borderColor: c.line }}>
+      <View style={{ height: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
+        <View style={{ width: 52, alignItems: 'flex-start' }}>{left}</View>
+        <View style={{ flex: 1, alignItems: 'center' }}>{center}</View>
+        <View style={{ width: 52, alignItems: 'flex-end' }}>{right}</View>
+      </View>
+    </View>
+  );
+}
+
+export function IconBtn({ name, onPress, color, size = 25, label, badge, dot }) {
   const { c } = useApp();
   return (
     <Pressable onPress={onPress} hitSlop={6} accessibilityLabel={label} style={({ pressed }) => ({ width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 21, backgroundColor: pressed ? c.hi : 'transparent' })}>
       <Ionicons name={name} size={size} color={color || c.text} />
+      {dot ? <View style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: COUNTER_RED }} /> : null}
       {badge ? <View style={{ position: 'absolute', top: 5, right: 4, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: COUNTER_RED, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '800' }}>{badge > 9 ? '9+' : badge}</Text></View> : null}
     </Pressable>
   );

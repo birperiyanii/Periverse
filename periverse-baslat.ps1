@@ -24,6 +24,25 @@ Write-Host ''
 Write-Host '  Periverse — Your World. Your Universe.' -ForegroundColor DarkYellow
 Write-Host ''
 
+# 0) Bağımlılıklar (Express + better-sqlite3). Kurulamazsa sunucu yerleşik yedek modda çalışır.
+$ServerDir = Join-Path $Root 'server'
+if (-not (Test-Path (Join-Path $ServerDir 'node_modules\express'))) {
+  $npm = Join-Path $Tools 'nodejs\npm.cmd'; if (-not (Test-Path $npm)) { $npm = 'npm.cmd' }
+  Write-Host '  Sunucu paketleri kuruluyor (Express + better-sqlite3, ilk sefer)…'
+  $env:PATH = "$(Join-Path $Tools 'nodejs');$env:PATH"
+  Push-Location $ServerDir; & $npm install --omit=dev --no-audit --no-fund 2>&1 | Out-Null; Pop-Location
+  if (Test-Path (Join-Path $ServerDir 'node_modules\express')) { Write-Host '  [OK] Paketler kuruldu.' -ForegroundColor Green }
+  else { Write-Host '  [!] Paketler kurulamadı; sunucu yerleşik yedek modda çalışacak.' -ForegroundColor Yellow }
+}
+# APK'yı /indir sayfası için hazırla (Masaüstündeki Periverse-native.apk)
+$DeskApk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Periverse-native.apk'
+$SrvApk  = Join-Path $ServerDir 'downloads\Periverse.apk'
+if ((Test-Path $DeskApk) -and ((-not (Test-Path $SrvApk)) -or ((Get-Item $DeskApk).LastWriteTime -gt (Get-Item $SrvApk).LastWriteTime))) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $SrvApk) | Out-Null
+  Copy-Item $DeskApk $SrvApk -Force
+  Write-Host '  [OK] APK /indir sayfasına eklendi.' -ForegroundColor Green
+}
+
 # 1) Sunucu
 $h = Test-Health
 if ($h -and $h -match '"name":"Periverse"') {
@@ -65,6 +84,7 @@ if ($url) {
   Set-Content -Path (Join-Path $Root 'TUNNEL_URL.txt') -Value $url -Encoding UTF8
   Write-Host ''
   Write-Host "  İnternet adresi: $url" -ForegroundColor Cyan
+  Write-Host "  APK indirme + QR: $url/indir" -ForegroundColor Cyan
   Write-Host '  (TUNNEL_URL.txt dosyasına da yazıldı. Uygulamada Ayarlar > Sunucu adresi kısmına gir.)'
   Write-Host '  Not: Bu adres bilgisayar/tünel her yeniden açıldığında değişir.' -ForegroundColor DarkGray
 } else {

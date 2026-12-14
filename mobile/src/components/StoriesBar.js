@@ -11,7 +11,7 @@ import { Avatar, Sheet, Seg, Field, Label, Btn } from './ui';
 const STORY_BG = ['#2A2A35', '#1E3A5F', '#3D2B56', '#1F4D3A', '#5A2A2A', '#4A4A4A'];
 const DUR = 5000;
 
-export default function StoriesBar({ refreshKey }) {
+export default function StoriesBar({ refreshKey, openFor }) {
   const { c, me } = useApp();
   const [groups, setGroups] = useState([]);
   const [seen, setSeen] = useState({});
@@ -27,20 +27,20 @@ export default function StoriesBar({ refreshKey }) {
   const mineIdx = groups.findIndex((g) => g.mine);
   return (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 14, gap: 14 }}>
-        <Pressable style={{ width: 72, alignItems: 'center' }} onPress={() => (mineIdx >= 0 ? setViewer(mineIdx) : setCreating(true))}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 16 }}>
+        <Pressable style={{ width: 90, alignItems: 'center' }} onPress={() => (mineIdx >= 0 ? setViewer(mineIdx) : setCreating(true))}>
           <View>
-            <Avatar user={me} size={64} ring={mineIdx >= 0 ? 'new' : 'seen'} />
-            <Pressable onPress={() => setCreating(true)} hitSlop={8} style={{ position: 'absolute', right: 0, bottom: 0, width: 22, height: 22, borderRadius: 11, backgroundColor: c.text, borderWidth: 2, borderColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="add" size={15} color={c.bg} />
+            <Avatar user={me} size={80} ring={mineIdx >= 0 ? 'new' : 'seen'} />
+            <Pressable onPress={() => setCreating(true)} hitSlop={8} style={{ position: 'absolute', right: 0, bottom: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: c.text, borderWidth: 3, borderColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="add" size={19} color={c.bg} />
             </Pressable>
           </View>
-          <Text style={{ color: c.text, fontSize: 12, marginTop: 6 }} numberOfLines={1}>Hikâyen</Text>
+          <Text style={{ color: c.text, fontSize: 13, marginTop: 6 }} numberOfLines={1}>Hikâyen</Text>
         </Pressable>
         {groups.map((g, i) => g.mine ? null : (
-          <Pressable key={g.user.id} style={{ width: 72, alignItems: 'center' }} onPress={() => setViewer(i)}>
-            <Avatar user={g.user} size={64} ring={g.items.every((it) => seen[it.id]) ? 'seen' : 'new'} />
-            <Text style={{ color: c.text, fontSize: 12, marginTop: 6 }} numberOfLines={1}>{g.user.username}</Text>
+          <Pressable key={g.user.id} style={{ width: 90, alignItems: 'center' }} onPress={() => setViewer(i)}>
+            <Avatar user={g.user} size={80} ring={g.items.every((it) => seen[it.id]) ? 'seen' : 'new'} />
+            <Text style={{ color: c.text, fontSize: 13, marginTop: 6 }} numberOfLines={1}>{g.user.username}</Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -50,7 +50,7 @@ export default function StoriesBar({ refreshKey }) {
   );
 }
 
-function StoryViewer({ groups: initialGroups, start, onClose }) {
+export function StoryViewer({ groups: initialGroups, start, onClose }) {
   const { toast } = useApp();
   const insets = useSafeAreaInsets();
   const [groups, setGroups] = useState(initialGroups);
@@ -127,7 +127,7 @@ function StoryViewer({ groups: initialGroups, start, onClose }) {
   );
 }
 
-function StoryCreate({ visible, onClose, onDone }) {
+export function StoryCreate({ visible, onClose, onDone }) {
   const { c, toast } = useApp();
   const [kind, setKind] = useState('text');
   const [text, setText] = useState('');

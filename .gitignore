@@ -8,3 +8,4 @@ mobile/android/
 mobile/ios/
 mobile/dist/
 *.apk
+server/downloads/*.apk

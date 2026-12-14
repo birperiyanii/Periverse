@@ -3,7 +3,8 @@ import { View, Text, Pressable, FlatList, ScrollView, TextInput, KeyboardAvoidin
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp, flagOn } from '../context';
 import { api, timeAgo } from '../api';
-import { Header, IconBtn, Avatar, UserName, Soon, Empty, Loading, Sheet, Field, Btn } from '../components/ui';
+import { Ionicons } from '@expo/vector-icons';
+import { Header, Header3, IconBtn, Avatar, UserName, Badges, Soon, Empty, Loading, Sheet, Field, Btn } from '../components/ui';
 import { COUNTER_RED } from '../theme';
 
 export default function MessagesScreen({ visible }) {
@@ -14,6 +15,10 @@ export default function MessagesScreen({ visible }) {
   const [noteText, setNoteText] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [filter, setFilter] = useState('primary');
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState([]);
+  const tmr = useRef(null);
   const enabled = flagOn(config, 'module_messages');
 
   const load = useCallback(async () => {
@@ -24,37 +29,80 @@ export default function MessagesScreen({ visible }) {
   }, [enabled]);
   useEffect(() => { if (visible) load(); }, [visible]);
 
-  if (!enabled) return <View style={{ flex: 1, backgroundColor: c.bg }}><Header title="Mesajlar" /><Soon icon="paper-plane-outline" title="Mesajlar" text="Direkt mesajlar ve notlar hazırlanıyor. Açıldığında burada sohbet edebileceksin." phase={2} /></View>;
+  if (!enabled) return <View style={{ flex: 1, backgroundColor: c.bg }}><Header3 center={<Text style={{ color: c.text, fontSize: 19, fontWeight: '800' }}>{me.username}</Text>} /><Soon icon="paper-plane-outline" title="Mesajlar" text="Direkt mesajlar ve notlar hazırlanıyor. Açıldığında burada sohbet edebileceksin." phase={2} /></View>;
 
   const mine = notes.find((n) => n.mine);
   const saveNote = async (t) => { try { await api('POST', '/api/notes', { text: t }); setNoteOpen(false); load(); } catch (e) {} };
+  const all = threads || [];
+  const counts = { primary: all.filter((t) => !t.isRequest && t.unread).length, requests: all.filter((t) => t.isRequest).length, unread: all.filter((t) => t.unread).length };
+  const query = q.trim().toLowerCase();
+  const rows = query ? all.filter((t) => t.user.username.toLowerCase().includes(query) || (t.user.displayName || '').toLowerCase().includes(query))
+    : all.filter((t) => (filter === 'primary' ? !t.isRequest : filter === 'requests' ? t.isRequest : t.unread > 0));
+  const known = new Set(all.map((t) => t.user.id));
+  const extra = query ? hits.filter((u) => !known.has(u.id) && u.id !== me.id) : [];
+  const onSearch = (t) => {
+    setQ(t); clearTimeout(tmr.current);
+    if (!t.trim()) { setHits([]); return; }
+    tmr.current = setTimeout(async () => { try { setHits((await api('GET', '/api/explore?q=' + encodeURIComponent(t.trim()))).users); } catch {} }, 300);
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Header title={me.username} right={<IconBtn name="create-outline" onPress={() => setNewOpen(true)} label="Yeni mesaj" />} />
+      <Header3 center={<Text style={{ color: c.text, fontSize: 19, fontWeight: '800' }}>{me.username}</Text>} right={<IconBtn name="create-outline" onPress={() => setNewOpen(true)} label="Yeni mesaj" />} />
       <FlatList
-        data={threads || []}
+        data={rows}
         keyExtractor={(t) => String(t.user.id)}
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={c.text} />}
         ListHeaderComponent={
           <View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 14, gap: 14 }}>
-              <NoteBubble user={me} text={mine ? mine.text : 'Not bırak…'} faded={!mine} label="Notun" onPress={() => { setNoteText(mine ? mine.text : ''); setNoteOpen(true); }} />
-              {notes.filter((n) => !n.mine).map((n) => <NoteBubble key={n.user.id} user={n.user} text={n.text} label={n.user.username} onPress={() => push({ screen: 'chat', userId: n.user.id })} />)}
-            </ScrollView>
-            <Text style={{ color: c.muted, fontWeight: '700', fontSize: 12, marginHorizontal: 16, marginBottom: 6 }}>MESAJLAR</Text>
-          </View>}
-        ListEmptyComponent={threads === null ? <Loading /> : <Empty icon="paper-plane-outline" title="Henüz mesaj yok" text='Bir profilden "Mesaj" diyerek veya sağ üstten yeni sohbet başlat.' />}
-        renderItem={({ item: t }) => (
-          <Pressable onPress={() => push({ screen: 'chat', userId: t.user.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9 }}>
-            <Avatar user={t.user} size={52} />
-            <View style={{ flex: 1 }}>
-              <UserName user={t.user} />
-              <Text numberOfLines={1} style={{ color: t.unread ? c.text : c.muted, fontWeight: t.unread ? '700' : '400', fontSize: 13 }}>{(t.last.mine ? 'Sen: ' : '') + t.last.body} · {timeAgo(t.last.createdAt)}</Text>
+            <View style={{ paddingHorizontal: 14, paddingTop: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.field, borderRadius: 16, paddingHorizontal: 12, borderWidth: 1, borderColor: c.line }}>
+                <Ionicons name="search" size={19} color={c.muted} />
+                <TextInput value={q} onChangeText={onSearch} placeholder="Ara" placeholderTextColor={c.muted} autoCapitalize="none" style={{ flex: 1, color: c.text, paddingVertical: 11, fontSize: 16 }} />
+              </View>
             </View>
-            {t.unread ? <View style={{ backgroundColor: COUNTER_RED, borderRadius: 9, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{t.unread}</Text></View> : null}
+            {!query ? (
+              <>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 40, paddingBottom: 12, gap: 18 }}>
+                  <NoteBubble user={me} text={mine ? mine.text : 'Not bırak…'} faded={!mine} label="Notun" onPress={() => { setNoteText(mine ? mine.text : ''); setNoteOpen(true); }} />
+                  {notes.filter((n) => !n.mine).map((n) => <NoteBubble key={n.user.id} user={n.user} text={n.text} label={n.user.username} onPress={() => push({ screen: 'chat', userId: n.user.id })} />)}
+                </ScrollView>
+                <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 8 }}>
+                  {[['primary', 'Birincil'], ['requests', 'İstekler'], ['unread', 'Okunmamış']].map(([k, l]) => (
+                    <Pressable key={k} onPress={() => setFilter(k)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: filter === k ? c.hi : 'transparent', borderWidth: 1, borderColor: filter === k ? c.border : c.line }}>
+                      <Text style={{ color: c.text, fontWeight: '700' }}>{l}</Text>
+                      {counts[k] ? <View style={{ backgroundColor: COUNTER_RED, borderRadius: 9, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>{counts[k]}</Text></View> : null}
+                    </Pressable>
+                  ))}
+                </View>
+                {filter === 'requests' ? <Text style={{ color: c.muted, fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 }}>Takip etmediğin ve henüz yanıt vermediğin kişilerden gelen mesajlar.</Text> : null}
+              </>
+            ) : <View style={{ height: 8 }} />}
+          </View>}
+        ListEmptyComponent={threads === null ? <Loading /> : extra.length ? null : <Empty icon="paper-plane-outline" title={query ? 'Sonuç yok' : filter === 'requests' ? 'Mesaj isteği yok' : 'Henüz mesaj yok'} text={query ? '' : 'Bir profilden "Mesaj" diyerek veya sağ üstten yeni sohbet başlat.'} />}
+        renderItem={({ item: t }) => (
+          <Pressable onPress={() => push({ screen: 'chat', userId: t.user.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+            <Avatar user={t.user} size={56} />
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text numberOfLines={1} style={{ color: c.text, fontSize: 15, fontWeight: t.unread ? '700' : '400' }}>{t.user.displayName || t.user.username}</Text>
+                <Badges user={t.user} />
+              </View>
+              <Text numberOfLines={1} style={{ color: t.unread ? c.text : c.muted, fontWeight: t.unread ? '700' : '400', fontSize: 14 }}>{(t.last.mine ? (t.last.read ? 'Görüldü' : 'Gönderildi') : t.last.body)} · {timeAgo(t.last.createdAt)}</Text>
+            </View>
+            {t.unread ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.text }} /> : null}
           </Pressable>
         )}
+        ListFooterComponent={extra.length ? (
+          <View>
+            <Text style={{ color: c.muted, fontWeight: '700', fontSize: 12, marginHorizontal: 16, marginTop: 12, marginBottom: 4 }}>KİŞİLER</Text>
+            {extra.map((u) => (
+              <Pressable key={u.id} onPress={() => push({ screen: 'chat', userId: u.id })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8 }}>
+                <Avatar user={u} size={44} /><View><UserName user={u} /><Text style={{ color: c.muted, fontSize: 13 }}>{u.displayName}</Text></View>
+              </Pressable>
+            ))}
+          </View>) : null}
         contentContainerStyle={{ paddingBottom: 110 }}
       />
       <Sheet visible={noteOpen} onClose={() => setNoteOpen(false)} title="Not">
@@ -72,11 +120,11 @@ export default function MessagesScreen({ visible }) {
 function NoteBubble({ user, text, label, onPress, faded }) {
   const { c } = useApp();
   return (
-    <Pressable onPress={onPress} style={{ width: 80, alignItems: 'center' }}>
+    <Pressable onPress={onPress} style={{ width: 88, alignItems: 'center' }}>
       <View style={{ backgroundColor: c.cardSolid, borderWidth: 1, borderColor: c.line, borderRadius: 14, paddingHorizontal: 8, paddingVertical: 6, marginBottom: -6, zIndex: 2, maxWidth: 80 }}>
         <Text numberOfLines={3} style={{ fontSize: 11, color: faded ? c.muted : c.text }}>{text}</Text>
       </View>
-      <Avatar user={user} size={60} />
+      <Avatar user={user} size={66} />
       <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12, marginTop: 4 }}>{label}</Text>
     </Pressable>
   );

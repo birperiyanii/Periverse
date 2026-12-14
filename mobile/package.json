@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "setup": "expo install expo-splash-screen expo-video expo-video-thumbnails expo-image-picker expo-blur expo-status-bar expo-build-properties @react-native-async-storage/async-storage react-native-safe-area-context @expo/vector-icons",
+    "setup": "expo install expo-splash-screen expo-video expo-video-thumbnails expo-image-picker expo-blur expo-status-bar expo-build-properties @react-native-async-storage/async-storage react-native-safe-area-context @expo/vector-icons react-native-webview",
     "start": "expo start --lan",
     "apk": "eas build -p android --profile preview",
     "apk:local": "expo prebuild -p android && cd android && gradlew.bat assembleRelease"

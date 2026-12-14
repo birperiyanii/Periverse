@@ -306,3 +306,121 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 12px 0
 .item .ic-wrap svg { width: 22px; height: 22px; color: var(--muted); }
 .btn > span svg, .badge-item span svg { width: 20px; height: 20px; }
 .note .bubble { margin-bottom: -6px; }
+
+/* ===== v1.1 — referans düzen (Instagram düzeni, Periverse renkleri) ===== */
+.topbar.three { display: grid; grid-template-columns: 52px 1fr 52px; }
+.topbar.three .tb-l { justify-self: start; } .topbar.three .tb-c { justify-self: center; min-width: 0; } .topbar.three .tb-r { justify-self: end; }
+.feed-title { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; font-size: 21px; font-weight: 800; cursor: pointer; padding: 6px 8px; letter-spacing: -.3px; white-space: nowrap; }
+.feed-title.static { cursor: default; font-size: 19px; }
+.feed-title .chev svg { width: 18px; height: 18px; }
+.icon-btn svg { width: 26px; height: 26px; }
+.mini-dot, .tab-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--counter); }
+.mini-dot { top: 8px; right: 8px; }
+.tab { position: relative; }
+.tab-dot { top: 12px; right: calc(50% - 16px); }
+.tabbar { width: min(460px, calc(100% - 24px)); }
+
+/* Gönderi — kenardan kenara */
+.post { margin: 0 0 22px; border-radius: 0; background: none; border: 0; box-shadow: none; overflow: visible; }
+.post-head { padding: 10px 14px; }
+.post-head .meta .uname { font-size: 15px; }
+.post-head .meta .t { font-size: 13px; margin-top: 2px; }
+.post-media img, .post-media video { max-height: 80vh; }
+.post-media.vertical video { aspect-ratio: 4/5; max-height: 80vh; }
+.post-text { margin: 0 14px; border-radius: 18px; border: 1px solid var(--line); }
+.post-actions { padding: 8px 6px 2px; gap: 2px; }
+.act { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 6px 8px; cursor: pointer; color: var(--text); font-weight: 600; font-size: 15px; border-radius: 12px; }
+.act:hover { background: var(--hi); }
+.act .ai { display: inline-grid; }
+.act .ai svg { width: 27px; height: 27px; }
+.act .ac:empty { display: none; }
+.act.liked { color: var(--accent); }
+.act.liked .ai svg path { fill: var(--accent); stroke: var(--accent); }
+.act.on .ai svg { stroke-width: 2.8; }
+.act.save { margin-left: auto; }
+.post-body { padding: 4px 16px 0; font-size: 15px; }
+.post-body .likes { font-weight: 400; margin-bottom: 4px; }
+.post-body .likes b { font-weight: 700; }
+.link-btn.inline { margin: 0; font-size: 15px; }
+
+/* Hikâyeler — daha büyük */
+.stories { gap: 16px; padding: 12px 14px 16px; }
+.story { width: 88px; }
+.story .ring { width: 88px; height: 88px; }
+.story .ring .avatar { width: 80px !important; height: 80px !important; }
+.story .add { width: 28px; height: 28px; font-size: 19px; right: 0; bottom: 2px; }
+.story span.name { font-size: 13px; margin-top: 2px; }
+
+/* Keşfet — dikey ızgara */
+.search-top { gap: 6px; padding-left: 12px; padding-right: 6px; }
+.search-top .search { border-radius: 16px; background: var(--field); }
+.cell { aspect-ratio: 3/4; }
+.cell .views { position: absolute; left: 8px; bottom: 6px; color: #fff; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.cell .views svg { width: 16px; height: 16px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+
+/* Seyret */
+.watch-top { padding: calc(8px + env(safe-area-inset-top)) 8px 8px; }
+.wtabs { display: flex; gap: 18px; align-items: center; flex: 1; padding-left: 6px; }
+.wt { background: none; border: 0; color: rgba(255,255,255,.62); font-size: 21px; font-weight: 800; cursor: pointer; text-shadow: 0 1px 4px rgba(0,0,0,.5); padding: 0; }
+.wt.on { color: #fff; }
+.reel .rail { gap: 18px; right: 8px; }
+.reel .rail button { gap: 4px; min-width: 44px; }
+.reel .rail .ri { display: inline-grid; }
+.reel .rail .ri svg { width: 32px; height: 32px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+.reel .rail .rc { font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.reel .rail .rc:empty { display: none; }
+.reel .rail button.liked .ri svg path { fill: var(--accent); stroke: var(--accent); }
+.reel .rail button.on .ri svg { stroke-width: 2.8; }
+.reel .info { right: 76px; bottom: calc(var(--tab-h) + 52px + env(safe-area-inset-bottom)); }
+.reel .rail { bottom: calc(var(--tab-h) + 52px + env(safe-area-inset-bottom)); }
+.reel .info b { font-size: 16px; }
+.follow-btn { background: rgba(0,0,0,.15); border: 1.5px solid rgba(255,255,255,.75); color: #fff; border-radius: 10px; padding: 5px 12px; font-weight: 700; cursor: pointer; backdrop-filter: blur(6px); }
+.reel .info .cap { font-size: 14px; margin-top: 8px; line-height: 1.35; }
+.reel .info .cap.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: none; }
+.reel .info .more { background: none; border: 0; color: rgba(255,255,255,.75); padding: 4px 0 0; cursor: pointer; font-size: 14px; }
+.reel-progress { position: absolute; left: 14px; right: 14px; bottom: calc(var(--tab-h) + 34px + env(safe-area-inset-bottom)); height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); overflow: hidden; }
+.reel-progress i { display: block; height: 100%; width: 0; background: #fff; }
+
+/* Profil */
+.prof-head { padding: 18px 16px 4px; }
+.prof-top { gap: 20px; align-items: flex-end; }
+.prof-av { position: relative; flex: none; padding: 4px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; margin-top: 34px; }
+.prof-av.has-story { border-color: var(--muted); }
+.prof-av .av-plus { position: absolute; right: 0; bottom: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--text); color: var(--bg); border: 3px solid var(--bg); display: grid; place-items: center; font-weight: 800; font-size: 20px; line-height: 1; }
+.prof-note { position: absolute; left: -6px; top: -36px; max-width: 150px; background: var(--glass-strong); border: 1px solid var(--line); color: var(--text); border-radius: 16px; padding: 6px 10px; font-size: 12px; line-height: 1.25; text-align: left; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; box-shadow: var(--shadow); }
+.prof-note.empty { color: var(--muted); }
+.prof-right { flex: 1; min-width: 0; padding-bottom: 6px; }
+.prof-right .prof-name { margin: 0 0 6px; font-size: 16px; }
+.prof-name .pron { font-weight: 400; font-size: 14px; }
+.prof-right .prof-stats { justify-content: space-between; text-align: left; }
+.prof-right .prof-stats button { text-align: left; padding: 0; }
+.prof-right .prof-stats b { font-size: 18px; }
+.prof-bio { margin-top: 14px; font-size: 15px; }
+.prof-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 600; font-size: 14px; }
+.prof-link svg { width: 18px; height: 18px; }
+.prof-btns .btn { border-radius: 12px; padding: 10px 8px; font-size: 14px; }
+.prof-tabs { border-top: 0; margin-top: 14px; }
+.prof-tabs button { border-top: 0; border-bottom: 2px solid transparent; padding: 12px; }
+.prof-tabs button.on { border-bottom-color: var(--text); }
+.prof-tabs svg { width: 26px; height: 26px; }
+
+/* Mesajlar */
+.notes { padding: 44px 14px 10px; gap: 18px; }
+.note { width: 86px; }
+.note .bubble { font-size: 12px; max-width: 96px; }
+.chip-count { background: var(--counter); color: #fff; border-radius: 9px; font-size: 11px; font-weight: 800; min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; margin-left: 2px; }
+.thread { padding: 10px 16px; }
+.thread .tname { font-size: 15px; display: flex; align-items: center; gap: 4px; }
+.thread .tname.unread { font-weight: 700; }
+.thread .last { font-size: 14px; }
+.unread-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text); flex: none; }
+
+/* Bildirimler */
+.act-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; cursor: pointer; font-size: 14px; line-height: 1.35; }
+.act-row:hover { background: var(--hi); }
+.act-row .grow { flex: 1; min-width: 0; word-wrap: break-word; }
+.act-thumb { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; flex: none; background: var(--hi); }
+.act-thumb.txt { font-size: 9px; padding: 4px; overflow: hidden; color: var(--muted); }
+.act.liked .ac { color: var(--text) !important; }
+.reel .rail button.liked { color: #fff !important; }
+.reel .rail button.liked .rc { color: #fff !important; }

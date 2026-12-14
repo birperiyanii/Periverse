@@ -1,0 +1,27 @@
+name: Sunucu testleri
+
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'web/**', '.github/workflows/server-test.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: API uçtan uca testleri
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Paketleri kur (Express + better-sqlite3)
+        run: npm install --no-audit --no-fund
+      - name: Test — Express + better-sqlite3 (birincil mod)
+        run: REQUIRE_EXPRESS=1 node test-e2e.js
+      - name: Test — yerleşik yedek mod (node:http + node:sqlite)
+        run: PERIVERSE_NO_EXPRESS=1 PERIVERSE_SQLITE=node node test-e2e.js

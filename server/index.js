@@ -6,11 +6,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { openDb, audit, UPLOAD_DIR, FLAG_DEFAULTS, FLAG_VALUES, PARAM_DEFS, BADGES } = require('./db');
+const { DRIVER, openDb, audit, UPLOAD_DIR, FLAG_DEFAULTS, FLAG_VALUES, PARAM_DEFS, BADGES } = require('./db');
+// Birincil HTTP katmanı: Express (spesifikasyon). Kurulu değilse yerleşik node:http yönlendiricisine düşer.
+let express = null;
+if (process.env.PERIVERSE_NO_EXPRESS !== '1') { try { express = require('express'); } catch { express = null; } }
 
 const VERSION = '1.0.0';
 const PORT = Number(process.env.PORT) || 3000;
 const WEB_DIR = path.join(__dirname, '..', 'web');
+const DOWNLOAD_DIR = path.join(__dirname, 'downloads');
+const APK_FILE = path.join(DOWNLOAD_DIR, 'Periverse.apk');
 const JWT_DAYS = 30;
 const LIMITS = { json: 1 << 20, image: 15 << 20, video: 64 << 20, videoPremium: 128 << 20 };
 const RESERVED = new Set(['periverse', 'admin', 'administrator', 'root', 'support', 'destek', 'official', 'resmi', 'moderator', 'system', 'api', 'help', 'yardim', 'staff', 'ekip']);
@@ -95,7 +100,7 @@ function badgesFor(userId, viewer) {
 function isPremium(u) { return !!(u && u.premium_until && u.premium_until > now()); }
 function publicUser(u, viewer) {
   if (!u) return null;
-  return { id: u.id, username: u.username, displayName: u.display_name || u.username, avatarUrl: uploadUrl(u.avatar), bio: u.bio || '', badges: badgesFor(u.id, viewer), isOwner: u.role === 'owner' };
+  return { id: u.id, username: u.username, displayName: u.display_name || u.username, avatarUrl: uploadUrl(u.avatar), bio: u.bio || '', pronouns: u.pronouns || '', website: u.website || '', badges: badgesFor(u.id, viewer), isOwner: u.role === 'owner' };
 }
 function meUser(u) {
   return { ...publicUser(u, u), role: u.role, theme: u.theme, isTest: !!u.is_test, premium: isPremium(u), premiumUntil: u.premium_until || null, usernameChangedAt: u.username_changed_at || null, createdAt: u.created_at };
@@ -105,12 +110,24 @@ const userByName = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NO
 const POST_SELECT = `SELECT p.*,
   (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count,
+  (SELECT COUNT(*) FROM reposts r WHERE r.post_id = p.id) AS repost_count,
   EXISTS(SELECT 1 FROM likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?) AS liked
   FROM posts p`;
+const followStmt = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?');
+const savedStmt = db.prepare('SELECT 1 FROM saves WHERE user_id = ? AND post_id = ?');
+const repostedStmt = db.prepare('SELECT 1 FROM reposts WHERE user_id = ? AND post_id = ?');
+const likedByStmt = db.prepare(`SELECT u.username FROM likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = ? AND l.user_id <> ?
+  ORDER BY (l.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)) DESC, l.created_at DESC LIMIT 1`);
 function serializePost(p, viewer, authorCache) {
   let a = authorCache && authorCache.get(p.user_id);
   if (!a) { a = publicUser(userById.get(p.user_id), viewer); authorCache && authorCache.set(p.user_id, a); }
+  const vid = viewer ? viewer.id : 0;
+  const lb = Number(p.like_count || 0) ? likedByStmt.get(p.id, vid, vid) : null;
   return {
+    repostCount: Number(p.repost_count || 0), viewCount: Number(p.view_count || 0),
+    saved: !!viewer && !!savedStmt.get(viewer.id, p.id), reposted: !!viewer && !!repostedStmt.get(viewer.id, p.id),
+    likedBy: lb ? lb.username : null,
+    followingAuthor: !!viewer && viewer.id !== p.user_id && !!followStmt.get(viewer.id, p.user_id),
     id: p.id, kind: p.kind, orientation: p.orientation || null, title: p.title, caption: p.caption, text: p.text_body,
     mediaUrl: uploadUrl(p.media), thumbUrl: uploadUrl(p.thumb), width: p.width, height: p.height,
     createdAt: p.created_at, updatedAt: p.updated_at || null,
@@ -222,7 +239,7 @@ const routes = [];
 function route(method, pattern, handler, opts = {}) {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:([a-zA-Z]+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$');
-  routes.push({ method, re, keys, handler, opts });
+  routes.push({ method, pattern, re, keys, handler, opts });
 }
 function requireUser(ctx) { if (!ctx.user) fail(401, 'Giriş yapmalısınız.'); return ctx.user; }
 function requireOwner(ctx) { const u = requireUser(ctx); if (u.role !== 'owner') fail(403, 'Bu işlem yalnızca kurucuya açık.'); return u; }
@@ -230,6 +247,11 @@ function requireOwner(ctx) { const u = requireUser(ctx); if (u.role !== 'owner')
 // ===== Sağlık / yapılandırma =====
 route('GET', '/api/health', () => ({ ok: true, name: 'Periverse', tagline: 'Your World. Your Universe.', version: VERSION, time: now(), setupRequired: Number(db.prepare('SELECT COUNT(*) n FROM users').get().n) === 0 }));
 route('GET', '/api', () => ({ ok: true, name: 'Periverse API', version: VERSION }));
+// Dağıtım: APK + bağlantı/QR (/indir sayfası)
+route('GET', '/api/download', () => {
+  try { const st = fs.statSync(APK_FILE); return { available: true, file: '/Periverse.apk', sizeMB: Math.round(st.size / 104857.6) / 10, updatedAt: st.mtimeMs }; }
+  catch { return { available: false, file: null }; }
+});
 
 route('GET', '/api/config', (ctx) => {
   const out = {
@@ -328,7 +350,11 @@ route('PUT', '/api/me', (ctx) => {
   const displayName = b.displayName !== undefined ? str(b.displayName, 40) : u.display_name;
   const bio = b.bio !== undefined ? str(b.bio, isPremium(u) ? 300 : 150) : u.bio;
   const theme = b.theme !== undefined ? (['auto', 'light', 'dark'].includes(b.theme) ? b.theme : fail(400, 'Geçersiz tema.')) : u.theme;
-  db.prepare('UPDATE users SET display_name = ?, bio = ?, theme = ? WHERE id = ?').run(displayName || u.username, bio, theme, u.id);
+  const pronouns = b.pronouns !== undefined ? str(b.pronouns, 20) : (u.pronouns || '');
+  let website = b.website !== undefined ? str(b.website, 100) : (u.website || '');
+  if (website && !/^https?:\/\//i.test(website)) website = 'https://' + website;
+  if (website && !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(website)) fail(400, 'Geçersiz bağlantı.');
+  db.prepare('UPDATE users SET display_name = ?, bio = ?, theme = ?, pronouns = ?, website = ? WHERE id = ?').run(displayName || u.username, bio, theme, pronouns, website, u.id);
   audit(db, u.id, 'user.update', 'user', u.id, { displayName: b.displayName !== undefined, bio: b.bio !== undefined, theme: b.theme });
   return { user: meUser(userById.get(u.id)) };
 });
@@ -397,8 +423,9 @@ route('GET', '/api/watch', (ctx) => {
   const v = ctx.user;
   requireFlag('module_vertical_video', v, 3);
   const before = Number(ctx.query.get('before')) || 0;
-  const params = [v ? v.id : 0]; if (before) params.push(before); params.push(15);
-  const rows = db.prepare(`${POST_SELECT} WHERE p.deleted_at IS NULL AND p.kind = 'video' AND COALESCE(p.orientation,'vertical') = 'vertical' ${before ? 'AND p.id < ?' : ''} ORDER BY p.id DESC LIMIT ?`).all(...params);
+  const friends = ctx.query.get('filter') === 'following' && v;
+  const params = [v ? v.id : 0]; if (before) params.push(before); if (friends) params.push(v.id); params.push(15);
+  const rows = db.prepare(`${POST_SELECT} WHERE p.deleted_at IS NULL AND p.kind = 'video' AND COALESCE(p.orientation,'vertical') = 'vertical' ${before ? 'AND p.id < ?' : ''} ${friends ? 'AND p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)' : ''} ORDER BY p.id DESC LIMIT ?`).all(...params);
   return { posts: serializePosts(rows, v), nextBefore: rows.length === 15 ? rows[rows.length - 1].id : null };
 });
 route('GET', '/api/explore', (ctx) => {
@@ -486,6 +513,56 @@ route('DELETE', '/api/posts/:id/like', (ctx) => {
   db.prepare('DELETE FROM likes WHERE user_id = ? AND post_id = ?').run(u.id, p.id);
   return { liked: false, likeCount: Number(db.prepare('SELECT COUNT(*) n FROM likes WHERE post_id = ?').get(p.id).n) };
 });
+function toggle(table, label) {
+  return (on) => (ctx) => {
+    const u = requireUser(ctx); const p = getVisiblePost(ctx.params.id, u);
+    if (table === 'reposts' && p.user_id === u.id && on) fail(400, 'Kendi gönderini yeniden paylaşamazsın.');
+    if (on) db.prepare(`INSERT OR IGNORE INTO ${table}(user_id, post_id, created_at) VALUES (?,?,?)`).run(u.id, p.id, now());
+    else db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND post_id = ?`).run(u.id, p.id);
+    if (table === 'reposts') audit(db, u.id, on ? 'post.repost' : 'post.unrepost', 'post', p.id);
+    return { [label]: on, count: Number(db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE post_id = ?`).get(p.id).n) };
+  };
+}
+const saveT = toggle('saves', 'saved'), repostT = toggle('reposts', 'reposted');
+route('POST', '/api/posts/:id/save', saveT(true));
+route('DELETE', '/api/posts/:id/save', saveT(false));
+route('POST', '/api/posts/:id/repost', repostT(true));
+route('DELETE', '/api/posts/:id/repost', repostT(false));
+const viewSeen = new Map();
+route('POST', '/api/posts/:id/view', (ctx) => {
+  const p = getVisiblePost(ctx.params.id, ctx.user);
+  const key = (ctx.user ? 'u' + ctx.user.id : 'ip' + ctx.ip) + ':' + p.id;
+  const last = viewSeen.get(key) || 0;
+  if (now() - last > 30 * 60000) { viewSeen.set(key, now()); db.prepare('UPDATE posts SET view_count = view_count + 1 WHERE id = ?').run(p.id); if (viewSeen.size > 50000) viewSeen.clear(); }
+  return { viewCount: Number(db.prepare('SELECT view_count n FROM posts WHERE id = ?').get(p.id).n) };
+});
+route('GET', '/api/me/saved', (ctx) => {
+  const u = requireUser(ctx);
+  const rows = db.prepare(`${POST_SELECT} JOIN saves sv ON sv.post_id = p.id AND sv.user_id = ? WHERE p.deleted_at IS NULL AND ${visibleKindSql(u)} ORDER BY sv.created_at DESC LIMIT 200`).all(u.id, u.id);
+  return { posts: serializePosts(rows, u) };
+});
+route('GET', '/api/activity', (ctx) => {
+  const u = requireUser(ctx);
+  const rows = db.prepare(`
+    SELECT 'like' AS type, l.user_id AS actor, l.post_id AS post, NULL AS body, l.created_at AS t FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ? AND l.user_id <> ? AND p.deleted_at IS NULL
+    UNION ALL SELECT 'comment', c.user_id, c.post_id, c.body, c.created_at FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.user_id = ? AND c.user_id <> ? AND c.deleted_at IS NULL AND p.deleted_at IS NULL
+    UNION ALL SELECT 'repost', r.user_id, r.post_id, NULL, r.created_at FROM reposts r JOIN posts p ON p.id = r.post_id WHERE p.user_id = ? AND r.user_id <> ? AND p.deleted_at IS NULL
+    UNION ALL SELECT 'follow', f.follower_id, NULL, NULL, f.created_at FROM follows f WHERE f.followee_id = ?
+    ORDER BY t DESC LIMIT 80`).all(u.id, u.id, u.id, u.id, u.id, u.id, u.id);
+  const postStmt = db.prepare('SELECT id, kind, media, thumb, text_body FROM posts WHERE id = ?');
+  const amFollowing = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?');
+  return {
+    items: rows.map((r) => {
+      const actor = userById.get(r.actor); if (!actor) return null;
+      const p = r.post ? postStmt.get(r.post) : null;
+      return {
+        type: r.type, createdAt: r.t, body: r.body || null, user: publicUser(actor, u),
+        following: !!amFollowing.get(u.id, actor.id),
+        post: p ? { id: p.id, kind: p.kind, thumbUrl: uploadUrl(p.kind === 'photo' ? p.media : p.thumb), text: p.text_body } : null,
+      };
+    }).filter(Boolean),
+  };
+});
 route('GET', '/api/posts/:id/comments', (ctx) => {
   const p = getVisiblePost(ctx.params.id, ctx.user);
   const cache = new Map();
@@ -530,6 +607,8 @@ route('GET', '/api/users/:username', (ctx) => {
       following: n('SELECT COUNT(*) n FROM follows WHERE follower_id = ?', u.id),
     },
     isMe: !!v && v.id === u.id,
+    note: flagAllowed('module_messages', v) ? ((db.prepare('SELECT text FROM notes WHERE user_id = ? AND expires_at > ?').get(u.id, now()) || {}).text || null) : null,
+    hasStory: !!db.prepare('SELECT 1 FROM stories WHERE user_id = ? AND deleted_at IS NULL AND expires_at > ?').get(u.id, now()),
     following: !!v && !!db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(v.id, u.id),
     followsYou: !!v && !!db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(u.id, v.id),
     posts: serializePosts(rows, v),
@@ -550,6 +629,11 @@ route('DELETE', '/api/users/:username/follow', (ctx) => {
 route('GET', '/api/users/:username/:list', (ctx) => {
   const u = userByName.get(decodeURIComponent(ctx.params.username));
   if (!u) fail(404, 'Kullanıcı bulunamadı.');
+  if (ctx.params.list === 'reposts') {
+    const v = ctx.user;
+    const rows = db.prepare(`${POST_SELECT} JOIN reposts rp ON rp.post_id = p.id AND rp.user_id = ? WHERE p.deleted_at IS NULL AND ${visibleKindSql(v)} ORDER BY rp.created_at DESC LIMIT 120`).all(v ? v.id : 0, u.id);
+    return { posts: serializePosts(rows, v) };
+  }
   const sql = ctx.params.list === 'followers' ? 'SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ? ORDER BY f.created_at DESC LIMIT 200'
     : ctx.params.list === 'following' ? 'SELECT u.* FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200' : null;
   if (!sql) fail(404, 'Bulunamadı.');
@@ -611,10 +695,13 @@ route('GET', '/api/messages/threads', (ctx) => {
     FROM messages WHERE sender_id = ? OR recipient_id = ? GROUP BY other ORDER BY last_id DESC LIMIT 100`).all(u.id, u.id, u.id);
   const getMsg = db.prepare('SELECT * FROM messages WHERE id = ?');
   const unread = db.prepare('SELECT COUNT(*) n FROM messages WHERE sender_id = ? AND recipient_id = ? AND read_at IS NULL');
+  const iFollow = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?');
+  const iSent = db.prepare('SELECT 1 FROM messages WHERE sender_id = ? AND recipient_id = ? LIMIT 1');
   return {
     threads: rows.map((r) => {
       const m = getMsg.get(r.last_id);
-      return { user: publicUser(userById.get(r.other), u), last: { body: m.body, createdAt: m.created_at, mine: m.sender_id === u.id }, unread: Number(unread.get(r.other, u.id).n) };
+      const isRequest = !iFollow.get(u.id, r.other) && !iSent.get(u.id, r.other);
+      return { user: publicUser(userById.get(r.other), u), last: { body: m.body, createdAt: m.created_at, mine: m.sender_id === u.id, read: !!m.read_at }, unread: Number(unread.get(r.other, u.id).n), isRequest };
     }),
   };
 });
@@ -753,7 +840,9 @@ function serveStatic(req, res, pathname) {
     const name = path.basename(pathname);
     return sendFile(req, res, path.join(UPLOAD_DIR, name), 'public, max-age=31536000, immutable');
   }
+  if (pathname === '/Periverse.apk') { res.setHeader('Content-Disposition', 'attachment; filename="Periverse.apk"'); return sendFile(req, res, APK_FILE, 'no-cache'); }
   let rel = decodeURIComponent(pathname);
+  if (rel === '/indir' || rel === '/indir/') rel = '/indir.html';
   if (rel === '/' || !path.extname(rel)) rel = '/index.html';
   const file = path.normalize(path.join(WEB_DIR, rel));
   if (!file.startsWith(path.normalize(WEB_DIR))) { res.writeHead(403); res.end(); return; }
@@ -762,55 +851,80 @@ function serveStatic(req, res, pathname) {
 }
 
 // ---------- sunucu ----------
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
-  const pathname = url.pathname;
+function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+}
+function sendJson(res, status, obj) {
+  if (res.headersSent) return;
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+// Tek bir API ucunu çalıştırır (Express ve yerleşik mod ortak kullanır)
+async function runRoute(r, req, res, params, query) {
+  const t0 = Date.now();
+  try {
+    const auth = String(req.headers.authorization || '');
+    let user = null;
+    if (auth.startsWith('Bearer ')) { const p = verifyJwt(auth.slice(7)); if (p) user = userById.get(p.uid) || null; }
+    const { fields, files } = await parseRequest(req, r.opts.upload);
+    const ip = (req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '').toString();
+    const ctx = { req, user, params, query, body: fields || {}, files: files || {}, ip };
+    const result = await r.handler(ctx);
+    sendJson(res, 200, result ?? { ok: true });
+  } catch (e) {
+    const status = e instanceof HttpError ? e.status : 500;
+    if (status === 500) console.error('[HATA]', req.method, req.url, e);
+    sendJson(res, status, { error: status === 500 ? 'Sunucu hatası.' : e.message, ...(e.extra || {}) });
+  } finally {
+    if (process.env.PERIVERSE_LOG) console.log(req.method, req.url, res.statusCode, Date.now() - t0 + 'ms');
+  }
+}
+
+function createExpressApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => { setCors(res); if (req.method === 'OPTIONS') { res.status(204).end(); return; } next(); });
+  app.use('/uploads', express.static(UPLOAD_DIR, { index: false, immutable: true, maxAge: '365d', setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
+  for (const r of routes) {
+    app[r.method.toLowerCase()](r.pattern, (req, res) => {
+      const params = {}; for (const k of r.keys) params[k] = encodeURIComponent(req.params[k]);
+      runRoute(r, req, res, params, new URL(req.originalUrl, 'http://x').searchParams);
+    });
+  }
+  app.use('/api', (req, res) => sendJson(res, 404, { error: 'Uç bulunamadı.' }));
+  app.get('/Periverse.apk', (req, res) => res.download(APK_FILE, 'Periverse.apk', { headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Cache-Control': 'no-cache' } }, (err) => { if (err && !res.headersSent) res.status(404).type('text/plain').send('APK henüz yüklenmedi.'); }));
+  app.use(express.static(WEB_DIR, { index: 'index.html', extensions: ['html'], setHeaders: (res, p) => { if (p.endsWith('.html') || p.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.use((req, res) => { if (req.method === 'GET' || req.method === 'HEAD') res.sendFile(path.join(WEB_DIR, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }); else res.status(405).end(); });
+  return app;
+}
+
+async function builtinHandler(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const pathname = url.pathname;
+  setCors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   if (!pathname.startsWith('/api')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
     return serveStatic(req, res, pathname);
   }
-  const t0 = Date.now();
-  try {
-    let match = null, params = {};
-    for (const r of routes) {
-      if (r.method !== req.method) continue;
-      const m = r.re.exec(pathname);
-      if (m) { match = r; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); break; }
-    }
-    if (!match) fail(404, 'Uç bulunamadı.');
-    const auth = String(req.headers.authorization || '');
-    let user = null;
-    if (auth.startsWith('Bearer ')) {
-      const p = verifyJwt(auth.slice(7));
-      if (p) user = userById.get(p.uid) || null;
-    }
-    const { fields, files } = await parseRequest(req, match.opts.upload);
-    const ip = (req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '').toString();
-    const ctx = { req, user, params, query: url.searchParams, body: fields || {}, files: files || {}, ip };
-    const result = await match.handler(ctx);
-    const out = JSON.stringify(result ?? { ok: true });
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(out);
-  } catch (e) {
-    const status = e instanceof HttpError ? e.status : 500;
-    if (status === 500) console.error('[HATA]', req.method, pathname, e);
-    if (!res.headersSent) {
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ error: status === 500 ? 'Sunucu hatası.' : e.message, ...(e.extra || {}) }));
-    }
-  } finally {
-    if (process.env.PERIVERSE_LOG) console.log(req.method, pathname, res.statusCode, Date.now() - t0 + 'ms');
+  for (const r of routes) {
+    if (r.method !== req.method) continue;
+    const m = r.re.exec(pathname);
+    if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); return runRoute(r, req, res, params, url.searchParams); }
   }
-});
+  sendJson(res, 404, { error: 'Uç bulunamadı.' });
+}
+
+const MODE = express ? `Express ${(() => { try { return require('express/package.json').version; } catch { return ''; } })()} + ${DRIVER}` : `yerleşik http + ${DRIVER} (yedek mod — "npm install" ile Express'e geçer)`;
+const server = http.createServer(express ? createExpressApp() : builtinHandler);
 server.requestTimeout = 10 * 60 * 1000;
 
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n  Periverse ${VERSION} — Your World. Your Universe.`);
+    console.log(`  Mod:    ${MODE}`);
     console.log(`  Yerel:  http://localhost:${PORT}`);
     for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  LAN:    http://${a.address}:${PORT}`);
     const users = Number(db.prepare('SELECT COUNT(*) n FROM users').get().n);
@@ -818,4 +932,4 @@ if (require.main === module) {
     console.log('');
   });
 }
-module.exports = { server, db };
+module.exports = { server, db, MODE };

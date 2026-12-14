@@ -9,13 +9,15 @@ process.on('warning', (w) => {
   console.warn(w && w.stack ? w.stack : String(w));
 });
 
-let DatabaseSync;
-try {
-  ({ DatabaseSync } = require('node:sqlite'));
-} catch (e) {
-  console.error('HATA: node:sqlite bulunamadı. Node.js 22.13 veya üstü gerekir. Şu an: ' + process.version);
-  process.exit(1);
+// Birincil sürücü: better-sqlite3 (spesifikasyon). Kurulu değilse Node'un yerleşik node:sqlite modülüne düşer.
+let BetterSqlite = null;
+if (process.env.PERIVERSE_SQLITE !== 'node') { try { BetterSqlite = require('better-sqlite3'); } catch { BetterSqlite = null; } }
+let DatabaseSync = null;
+if (!BetterSqlite) {
+  try { ({ DatabaseSync } = require('node:sqlite')); }
+  catch (e) { console.error('HATA: better-sqlite3 kurulu değil ve node:sqlite bulunamadı. "npm install" çalıştırın veya Node 22.13+ kullanın. Şu an: ' + process.version); process.exit(1); }
 }
+const DRIVER = BetterSqlite ? 'better-sqlite3' : 'node:sqlite';
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -149,6 +151,19 @@ CREATE TABLE IF NOT EXISTS verification_requests (
   decided_at INTEGER,
   decided_by INTEGER
 );
+CREATE TABLE IF NOT EXISTS saves (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE TABLE IF NOT EXISTS reposts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reposts_post ON reposts(post_id);
 CREATE TABLE IF NOT EXISTS config (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -166,9 +181,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 function openDb() {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
+  const db = BetterSqlite ? new BetterSqlite(DB_PATH) : new DatabaseSync(DB_PATH);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  // Basit sütun göçleri (mevcut veritabanlarını bozmadan)
+  const addCol = (table, col, def) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name);
+    if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addCol('posts', 'view_count', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'pronouns', "TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'website', "TEXT NOT NULL DEFAULT ''");
   const getCfg = db.prepare('SELECT value FROM config WHERE key = ?');
   const setCfg = db.prepare('INSERT INTO config(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
   for (const [k, v] of Object.entries(FLAG_DEFAULTS)) if (!getCfg.get(k)) setCfg.run(k, v);
@@ -182,4 +205,4 @@ function audit(db, actorId, action, targetType, targetId, meta) {
     .run(actorId ?? null, action, targetType ?? null, targetId == null ? null : String(targetId), meta ? JSON.stringify(meta) : null, Date.now());
 }
 
-module.exports = { openDb, audit, DB_PATH, UPLOAD_DIR, FLAG_DEFAULTS, FLAG_VALUES, PARAM_DEFS, BADGES };
+module.exports = { DRIVER, openDb, audit, DB_PATH, UPLOAD_DIR, FLAG_DEFAULTS, FLAG_VALUES, PARAM_DEFS, BADGES };

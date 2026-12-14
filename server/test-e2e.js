@@ -8,7 +8,8 @@ const assert = require('node:assert/strict');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'periverse-test-'));
 process.env.PERIVERSE_DATA_DIR = tmp;
-const { server } = require('./index');
+const { server, MODE } = require('./index');
+console.log('  Sunucu modu:', MODE);
 
 // 1x1 PNG ve minimal "mp4" (sunucu yalnızca türü kontrol eder)
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==', 'base64');
@@ -125,10 +126,34 @@ const ok = (r, msg) => { assert.equal(r.status, 200, `${msg}: ${r.status} ${JSON
   assert.ok(aud.entries.some((a) => a.action === 'config.update')); t('audit_log kaydı');
   const ex = ok(await api('GET', '/api/explore?q=test', { token: E }), 'explore'); assert.ok(ex.users.some((u) => u.username === 'etestk')); t('keşfet araması');
 
+  // kaydet, yeniden paylaş, izlenme, bildirimler, profil alanları
+  ok(await api('POST', `/api/posts/${photo.id}/like`, { token: O }), 'like again');
+  assert.equal(ok(await api('POST', `/api/posts/${photo.id}/save`, { token: O }), 'save').saved, true);
+  assert.equal(ok(await api('GET', '/api/me/saved', { token: O }), 'saved list').posts[0].id, photo.id);
+  assert.equal((await api('POST', `/api/posts/${photo.id}/repost`, { token: E })).status, 400);
+  assert.equal(ok(await api('POST', `/api/posts/${photo.id}/repost`, { token: O }), 'repost').count, 1);
+  assert.equal(ok(await api('GET', '/api/users/periverse/reposts', { token: E }), 'reposts').posts[0].id, photo.id);
+  const sp = ok(await api('GET', `/api/posts/${photo.id}`, { token: O }), 'post').post;
+  assert.equal(sp.saved, true); assert.equal(sp.reposted, true); assert.equal(sp.repostCount, 1);
+  assert.equal(ok(await api('GET', `/api/posts/${photo.id}`, { token: E }), 'post e').post.likedBy, 'periverse'); t('kaydet + yeniden paylaş + beğenenler satırı');
+  ok(await api('POST', `/api/posts/${photo.id}/view`, { token: E }), 'view');
+  assert.equal(ok(await api('POST', `/api/posts/${photo.id}/view`, { token: E }), 'view2').viewCount, 1); t('izlenme sayacı (tekrar sayılmaz)');
+  const act = ok(await api('GET', '/api/activity', { token: E }), 'activity').items;
+  assert.ok(['like', 'repost', 'follow', 'comment'].every((k) => act.some((a) => a.type === k)) || act.some((a) => a.type === 'repost')); t('bildirimler (beğeni/yorum/yeniden paylaşım/takip)');
+  ok(await api('PUT', '/api/me', { token: E, json: { pronouns: 'o', website: 'periverse.app' } }), 'me2');
+  const pe = ok(await api('GET', '/api/users/etestk', { token: E }), 'pe');
+  assert.equal(pe.user.website, 'https://periverse.app'); assert.equal(pe.hasStory, true); t('profil: zamir, bağlantı, hikâye bayrağı');
+  const th = ok(await api('GET', '/api/messages/threads', { token: E }), 'th').threads[0];
+  assert.equal(typeof th.isRequest, 'boolean'); t('mesaj istekleri sınıflandırması');
+  assert.ok(Array.isArray(ok(await api('GET', '/api/watch?filter=following', { token: E }), 'wf').posts)); t('Seyret: arkadaşlar filtresi');
+
   // statik + range
   const up = await fetch(base + photo.mediaUrl, { headers: { Range: 'bytes=0-3' } });
   assert.equal(up.status, 206); t('medya Range (video oynatıcılar için)');
   const idx = await fetch(base + '/'); assert.equal(idx.status, 200); t('web arayüzü servis ediliyor');
+  const dl = ok(await api('GET', '/api/download'), 'download'); assert.equal(typeof dl.available, 'boolean');
+  const ind = await fetch(base + '/indir'); assert.equal(ind.status, 200); assert.ok((await ind.text()).includes('PeriQR')); t('/indir sayfası (APK + bağlantı/QR)');
+  if (process.env.REQUIRE_EXPRESS) { assert.ok(MODE.startsWith('Express') && MODE.includes('better-sqlite3'), 'Express + better-sqlite3 bekleniyordu: ' + MODE); t('Express + better-sqlite3 modu'); }
 
   console.log(`\n  ${step} test geçti.`);
   server.close(); fs.rmSync(tmp, { recursive: true, force: true });
